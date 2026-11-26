@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>عیب‌یابی نصب و آفلاین — دفتر نمره پایش</title>
+<style>
+body{font-family:Vazirmatn,Tahoma,sans-serif;background:#f4f8fc;color:#1b2b44;margin:0;padding:18px;line-height:1.9}
+main{max-width:760px;margin:auto}
+h1{font-size:19px;color:#0258e4;margin:0 0 4px}
+.sub{color:#5d6d84;font-size:13.5px;margin-bottom:16px}
+.row{background:#fff;border:1px solid #dde7f2;border-radius:14px;padding:12px 14px;margin-bottom:10px}
+.row b{display:block}
+.row small{display:block;color:#5d6d84;word-break:break-word;direction:ltr;text-align:left;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px}
+.row .hint{color:#8a5200;font-size:13px;direction:rtl;text-align:right;font-family:inherit;margin-top:4px}
+.ok{border-right:5px solid #2cc76c}.warn{border-right:5px solid #e0a100}.bad{border-right:5px solid #e2564b}.info{border-right:5px solid #0e7ef5}
+button{font:inherit;font-weight:700;border:0;border-radius:12px;padding:10px 16px;margin:6px 6px 0 0;cursor:pointer;background:linear-gradient(135deg,#0258e4,#0e7ef5);color:#fff}
+button.sec{background:#fff;color:#0258e4;border:1.5px solid #c3daf8}
+button.red{background:#bf3128}
+#summary{font-weight:800;font-size:15px;margin:14px 0}
+</style>
+</head>
+<body>
+<main>
+<h1>عیب‌یابی نصب و آفلاین</h1>
+<div class="sub">این صفحه فقط برای بررسی است. پس از رفع مشکل می‌توانید فایل <span dir="ltr">pwa-check.html</span> را از سرور حذف کنید.</div>
+<div id="list"></div>
+<div id="summary"></div>
+<button onclick="runChecks()">بررسی دوباره</button>
+<button class="sec" id="installBtn" style="display:none" onclick="doInstall()">نصب برنامه</button>
+<button class="red" onclick="resetAll()">بازنشانی سرویس‌ورکر و کش این دستگاه</button>
+<div class="sub" style="margin-top:12px">«بازنشانی» فقط سرویس‌ورکر و فایل‌های ذخیره‌شدهٔ برنامه را پاک می‌کند؛ اطلاعات دفتر نمره و لایسنس حذف نمی‌شود.</div>
+</main>
+<script>
+var deferred=null;
+window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();deferred=e;window.__bip=true;document.getElementById('installBtn').style.display='inline-block';runChecks();});
+function doInstall(){if(deferred){deferred.prompt();deferred=null;document.getElementById('installBtn').style.display='none';}}
+var rows=[];
+function add(level,title,detail,hint){rows.push({level:level,title:title,detail:detail||'',hint:hint||''});}
+function render(){
+  var box=document.getElementById('list');box.textContent='';
+  rows.forEach(function(r){
+    var d=document.createElement('div');d.className='row '+r.level;
+    var t=document.createElement('b');t.textContent=({ok:'✅ ',warn:'⚠️ ',bad:'❌ ',info:'ℹ️ '})[r.level]+r.title;d.appendChild(t);
+    if(r.detail){var s=document.createElement('small');s.textContent=r.detail;d.appendChild(s);}
+    if(r.hint){var h=document.createElement('small');h.className='hint';h.textContent=r.hint;d.appendChild(h);}
+    box.appendChild(d);
+  });
+  var bad=rows.filter(function(r){return r.level==='bad'}).length,warn=rows.filter(function(r){return r.level==='warn'}).length;
+  document.getElementById('summary').textContent=bad?('❌ '+bad+' مشکل جدی پیدا شد؛ موارد قرمز را برطرف کنید.'):(warn?'⚠️ مشکل جدی نیست، ولی به هشدارها نگاه کنید.':'✅ همه‌چیز درست است؛ برنامه باید نصب‌پذیر و آفلاین باشد.');
+}
+async function fetchInfo(url,opts){
+  try{var r=await fetch(url,opts||{cache:'no-store'});return {ok:r.ok,status:r.status,type:r.headers.get('content-type')||'',redirected:r.redirected,res:r};}
+  catch(e){return {ok:false,status:0,type:'',error:String(e)};}
+}
+async function runChecks(){
+  rows=[];
+  var here=location.href;
+  add(window.isSecureContext?'ok':'bad','آدرس امن (https)',location.origin,window.isSecureContext?'':'نصب و آفلاین فقط روی آدرس https یا localhost کار می‌کنند.');
+  /* manifest */
+  var link=document.querySelector('link[rel=manifest]');
+  var mUrl=new URL('manifest.json',here).href;
+  var m=await fetchInfo(mUrl);
+  var mf=null;
+  if(!m.ok){add('bad','فایل manifest.json در دسترس نیست','آدرس: '+mUrl+' — وضعیت: '+(m.status||m.error),'فایل manifest.json را کنار index.html در ریشهٔ سایت آپلود کنید و آدرس بالا را در مرورگر امتحان کنید.');}
+  else{
+    try{mf=JSON.parse(await m.res.clone().text());}catch(e){}
+    if(!mf)add('bad','manifest.json خوانده نشد (JSON معتبر نیست یا به‌جای آن یک صفحهٔ HTML برگشته است)','نوع پاسخ: '+m.type,'احتمالاً فایل آپلود نشده و سرور به‌جای آن index.html را می‌دهد.');
+    else{
+      add('ok','manifest.json پیدا و خوانده شد','نوع پاسخ: '+m.type);
+      var miss=['name','short_name','start_url','display','icons'].filter(function(k){return !mf[k]});
+      add(miss.length?'bad':'ok','فیلدهای اصلی مانیفست',miss.length?('کم است: '+miss.join(', ')):'name, short_name, start_url, display, icons');
+      add(mf.display==='standalone'||mf.display==='fullscreen'||mf.display==='minimal-ui'?'ok':'bad','حالت نمایش (display)',String(mf.display));
+      /* icons */
+      var has192=false,has512=false,hasMask=false;
+      for(var i=0;i<(mf.icons||[]).length;i++){
+        var ic=mf.icons[i],u=new URL(ic.src,mUrl).href,ri=await fetchInfo(u);
+        if(!ri.ok){add('bad','آیکن '+ic.src+' در دسترس نیست','وضعیت: '+(ri.status||ri.error)+' — '+u,'فایل آیکن باید دقیقاً همان‌جایی باشد که در manifest.json (بخش src) نوشته شده. یا فایل را به آن مسیر ببرید، یا مسیر src را با محل واقعی فایل یکی کنید.');continue;}
+        if(!/^image\//i.test(ri.type)){add('bad','آیکن '+ic.src+' تصویر نیست (نوع: '+ri.type+')','آدرس: '+u,'سرور به‌جای تصویر یک صفحهٔ HTML برمی‌گرداند؛ یعنی فایل آیکن روی سرور نیست.');continue;}
+        try{var bm=await createImageBitmap(await ri.res.clone().blob());var dim=bm.width+'x'+bm.height;
+          var okd=dim===ic.sizes;add(okd?'ok':'warn','آیکن '+ic.src+' ('+(ic.purpose||'any')+')','اندازهٔ واقعی '+dim+' | در مانیفست '+ic.sizes,okd?'':'اندازهٔ واقعی با مانیفست یکی نیست.');
+          if(bm.width>=192)has192=true;if(bm.width>=512)has512=true;if((ic.purpose||'').indexOf('maskable')>-1)hasMask=true;
+        }catch(e){add('bad','آیکن '+ic.src+' خوانده نشد','فایل خراب است یا تصویر معتبر نیست');}
+      }
+      if(!has192||!has512)add('bad','آیکن ۱۹۲ و ۵۱۲ پیکسلی لازم است','','بدون این دو آیکن مرورگر گزینهٔ «نصب» را نشان نمی‌دهد و فقط «افزودن به صفحه» می‌آید.');
+      if(!hasMask)add('warn','آیکن maskable ندارد','','بدون آن آیکن در اندروید ممکن است با حاشیهٔ سفید دیده شود.');
+      /* start_url */
+      var su=new URL(mf.start_url||'./',mUrl).href;
+      try{var rs=await fetch(su,{redirect:'manual',cache:'no-store'});
+        if(rs.type==='opaqueredirect'||(rs.status>=300&&rs.status<400))add('bad','start_url ریدایرکت می‌شود','آدرس: '+su,'start_url را به «./» تغییر دهید تا ریدایرکت نداشته باشد (Cloudflare آدرس index.html را ریدایرکت می‌کند).');
+        else add(rs.ok?'ok':'bad','start_url پاسخ درست می‌دهد','آدرس: '+su+' — وضعیت '+rs.status);
+      }catch(e){add('warn','start_url بررسی نشد',String(e));}
+    }
+  }
+  add(link?'ok':'info','لینک مانیفست در همین صفحه',link?link.href:'این صفحه لینک مانیفست ندارد (طبیعی است؛ لینک در index.html است).');
+  /* service worker file */
+  var s=await fetchInfo(new URL('sw.js',here).href);
+  add(s.ok&&/javascript|ecmascript/i.test(s.type)?'ok':'bad','فایل sw.js',(s.ok?'وضعیت '+s.status+' | نوع: '+s.type:'در دسترس نیست: '+(s.status||s.error)),s.ok&&/javascript|ecmascript/i.test(s.type)?'':'sw.js باید کنار index.html در ریشه باشد و به‌صورت JavaScript سرو شود.');
+  /* registration */
+  if(!('serviceWorker' in navigator)){add('bad','این مرورگر سرویس‌ورکر ندارد','','از Chrome، Edge یا Safari جدید استفاده کنید.');}
+  else{
+    var reg=await navigator.serviceWorker.getRegistration(new URL('./',here).href);
+    if(!reg)add('bad','سرویس‌ورکر ثبت نشده است','','ابتدا صفحهٔ اصلی برنامه را یک‌بار (با اینترنت) کامل باز کنید و ۵ ثانیه صبر کنید؛ بعد این صفحه را دوباره بررسی کنید.');
+    else{
+      var w=reg.active||reg.waiting||reg.installing;
+      add(reg.active?'ok':'warn','سرویس‌ورکر ثبت شد','scope: '+reg.scope+' | وضعیت: '+(w?w.state:'—'),reg.active?'':'هنوز فعال نشده؛ چند ثانیه صبر کنید و دوباره بررسی کنید.');
+      add(navigator.serviceWorker.controller?'ok':'info','این صفحه زیر کنترل سرویس‌ورکر است',navigator.serviceWorker.controller?'بله':'هنوز نه (طبیعی است اگر تازه نصب شده)');
+    }
+  }
+  /* caches */
+  if(window.caches){
+    var keys=await caches.keys();var shellKey=keys.filter(function(k){return k.indexOf('payesh-shell-')===0})[0];
+    if(!shellKey)add('bad','فایل‌های برنامه هنوز روی دستگاه ذخیره نشده‌اند','کش‌ها: '+(keys.join(', ')||'هیچ'),'یعنی سرویس‌ورکر نصب نشده یا هنگام نصب خطا داده است. index.html را یک‌بار با اینترنت باز کنید.');
+    else{
+      var c=await caches.open(shellKey),items=(await c.keys()).map(function(r){return new URL(r.url).pathname});
+      add('ok','کش برنامه ساخته شده است',shellKey+' — '+items.length+' فایل: '+items.join(', '));
+      var idx=await c.match('./index.html');
+      if(!idx)add('bad','صفحهٔ اصلی در کش نیست','','آفلاین باز نمی‌شود.');
+      else if(idx.redirected)add('bad','صفحهٔ ذخیره‌شده «ریدایرکت‌شده» است','','این نسخهٔ قدیمی سرویس‌ورکر است؛ «بازنشانی» را بزنید و sw.js جدید را آپلود کنید. (باعث می‌شود آفلاین کار نکند.)');
+      else add('ok','صفحهٔ اصلی درست در کش ذخیره شده است — آفلاین باز می‌شود','نوع: '+(idx.headers.get('content-type')||''));
+    }
+  }
+  /* install state */
+  var standalone=window.matchMedia&&matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+  if(standalone)add('ok','برنامه هم‌اکنون به‌صورت نصب‌شده اجرا می‌شود');
+  else if(window.__bip)add('ok','مرورگر اعلام کرد برنامه نصب‌پذیر است','دکمهٔ «نصب برنامه» بالای صفحه را بزنید');
+  else add('info','هنوز رویداد نصب از مرورگر نیامده','در اندروید Chrome بعد از چند ثانیه و پس از رفع موارد قرمز، گزینهٔ «Install app» در منوی ⋮ ظاهر می‌شود. در آیفون فقط از Safari → Share → Add to Home Screen.');
+  render();
+}
+async function resetAll(){
+  if(!confirm('سرویس‌ورکر و فایل‌های ذخیره‌شدهٔ برنامه پاک شود؟ اطلاعات دفتر نمره پاک نمی‌شود.'))return;
+  var regs=await navigator.serviceWorker.getRegistrations();for(var i=0;i<regs.length;i++)await regs[i].unregister();
+  var keys=await caches.keys();for(var j=0;j<keys.length;j++)await caches.delete(keys[j]);
+  alert('انجام شد. حالا صفحهٔ اصلی برنامه را با اینترنت باز کنید تا دوباره ذخیره شود.');runChecks();
+}
+runChecks();
+</script>
+</body>
+</html>
